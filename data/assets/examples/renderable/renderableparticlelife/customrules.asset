@@ -1,0 +1,42 @@
+-- Custom Rules
+-- This example creates a 2D Particle Life simulation with three particle types and a
+-- custom attraction matrix. Each type is attracted to itself and chases the next type,
+-- while fleeing from the previous one, which creates moving clusters. The matrix is
+-- stored row by row; the value in row `i` and column `j` is how strongly type `i` is
+-- attracted to type `j`.
+
+local Node = {
+  Identifier = "RenderableParticleLife_Example_CustomRules",
+  Transform = {
+    Scale = {
+      Type = "StaticScale",
+      Scale = 30000000
+    }
+  },
+  Renderable = {
+    Type = "RenderableParticleLife",
+    Dimensions = 2,
+    NumberOfParticles = 10000,
+    NumberOfTypes = 3,
+    Attraction = {
+       0.8,  0.4, -0.4,
+      -0.4,  0.8,  0.4,
+       0.4, -0.4,  0.8
+    },
+    InteractionRadius = 0.1,
+    PointSize = 4.0
+  },
+  GUI = {
+    Name = "RenderableParticleLife - Custom Rules",
+    Path = "/Examples"
+  }
+}
+
+
+asset.onInitialize(function()
+  openspace.addSceneGraphNode(Node)
+end)
+
+asset.onDeinitialize(function()
+  openspace.removeSceneGraphNode(Node)
+end)
