@@ -32,8 +32,8 @@ struct Particle {
   vec4 velocity;
 };
 
-// Returns the 3D grid cell for a position. The grid extends from -1 to 1 along each axis,
-// which encloses the simulation sphere of radius 1
+// Returns the 3D grid cell for a position in the simulation box, which extends from -1 to
+// 1 along each axis
 ivec3 gridCell(vec3 position, ivec3 gridResolution) {
   ivec3 cell = ivec3(floor((position + 1.0) * 0.5 * vec3(gridResolution)));
   return clamp(cell, ivec3(0), gridResolution - 1);

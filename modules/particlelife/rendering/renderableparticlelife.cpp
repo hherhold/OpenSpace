@@ -120,7 +120,7 @@ namespace {
         .identifier = "InteractionRadius",
         .name = "Interaction radius",
         .description = "The maximum distance at which two particles affect each other, "
-            "relative to the simulation sphere which has a radius of 1.",
+            "relative to the simulation box which extends from -1 to 1.",
         .visibility = Visibility::User,
         .defaults = {
             .value = 0.2f,
@@ -207,9 +207,9 @@ namespace {
     constexpr FloatPropertyInfo ParticleSizeInfo = {
         .identifier = "ParticleSize",
         .name = "Particle size",
-        .description = "The diameter of each particle, relative to the simulation "
-            "sphere which has a radius of 1. The particles appear larger as the camera "
-            "moves closer to them.",
+        .description = "The diameter of each particle, relative to the simulation box "
+            "which extends from -1 to 1. The particles appear larger as the camera moves "
+            "closer to them.",
         .visibility = Visibility::NoviceUser,
         .defaults = {
             .value = 0.01f,
@@ -261,11 +261,12 @@ namespace {
 
     glm::ivec3 gridResolution(float interactionRadius, int dimensions) {
         // The grid cells must not be smaller than the interaction radius, so that all
-        // interacting particles are found in the neighboring cells. The grid encloses
-        // the sphere of radius 1, so it is 2 wide
+        // interacting particles are found in the neighboring cells. The box is 2 wide.
+        // At least 3 cells are needed so that the neighboring cells of a cell are all
+        // different, which is guaranteed by the maximum interaction radius of 0.5
         const int res = std::clamp(
             static_cast<int>(2.f / interactionRadius),
-            1,
+            3,
             MaxGridResolution
         );
         return glm::ivec3(res, res, dimensions == 3 ? res : 1);
@@ -289,10 +290,10 @@ namespace {
     // repel each other based on an attraction matrix. Even simple rules lead to complex,
     // life-like structures that form, move, and break apart.
     //
-    // The particles live inside a sphere of radius 1 around the origin of the scene graph
-    // node's coordinate system, or in a disc of radius 1 in the xy-plane for a 2D
-    // simulation. Particles that reach the surface bounce back inside. Use a scale
-    // transform on the scene graph node to set the size of the sphere in the scene.
+    // The particles live in a periodic box that extends from -1 to 1 along each axis of
+    // the scene graph node's coordinate system; particles leaving one side reappear on
+    // the opposite side. Use a scale transform on the scene graph node to set the size
+    // of the box in the scene.
     //
     // The simulation runs forward whenever the OpenSpace time is running, at a rate set
     // by the `SimulationSpeed`, and stops when the time is paused.
@@ -538,19 +539,13 @@ void RenderableParticleLife::initializeParticles() {
 
     std::vector<Particle> particles = std::vector<Particle>(nParticles);
     for (size_t i = 0; i < nParticles; i++) {
-        // Pick random points in the enclosing cube until one lies inside the sphere,
-        // which spreads the particles evenly through the sphere (or disc in 2D). The
-        // random numbers are drawn one by one, as the evaluation order of function
+        // The random numbers are drawn one by one, as the evaluation order of function
         // arguments is unspecified and would differ between compilers
-        glm::vec3 position = glm::vec3(0.f);
-        do {
-            position.x = distribution(rng);
-            position.y = distribution(rng);
-            position.z = is3D ? distribution(rng) : 0.f;
-        } while (glm::dot(position, position) > 1.f);
-
+        const float x = distribution(rng);
+        const float y = distribution(rng);
+        const float z = is3D ? distribution(rng) : 0.f;
         particles[i] = {
-            .position = glm::vec4(position, static_cast<float>(i % nTypes)),
+            .position = glm::vec4(x, y, z, static_cast<float>(i % nTypes)),
             .velocity = glm::vec4(0.f)
         };
     }
@@ -734,7 +729,7 @@ void RenderableParticleLife::render(const RenderData& data, RendererTasks&) {
         _uniformCacheRender.projectionTransform,
         data.camera.projectionMatrix()
     );
-    // The particle size is given in the units of the simulation sphere, so it has to be
+    // The particle size is given in the units of the simulation box, so it has to be
     // scaled by the model transform to get the radius in view space
     const double modelScale = glm::length(glm::dvec3(modelViewTransform[0]));
     _renderProgram->setUniform(
