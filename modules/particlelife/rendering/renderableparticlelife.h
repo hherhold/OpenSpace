@@ -106,7 +106,7 @@ private:
     ) _uniformCacheStep;
     UniformCache(
         modelViewTransform, projectionTransform, particleRadius, viewportHeight,
-        sphereShading, nTypes, opacity
+        sphereShading, nTypes, opacity, interpolation
     ) _uniformCacheRender;
 
     /// Two particle buffers that are alternately read from and written to

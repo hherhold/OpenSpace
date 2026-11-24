@@ -181,11 +181,13 @@ namespace {
         .description = "The number of simulation seconds that pass per second of "
             "wall-clock time. The simulation pauses whenever the OpenSpace time is "
             "paused. It always runs forward, also when the OpenSpace time runs "
-            "backwards, and jumps in time do not affect it.",
+            "backwards, and jumps in time do not affect it. The particles move smoothly "
+            "at any speed, as their drawn positions are interpolated between steps.",
         .visibility = Visibility::User,
         .defaults = {
-            .value = 1.f,
-            .minMax = { 0.f, 10.f }
+            .value = 0.5f,
+            .minMax = { 0.f, 4.f },
+            .exponent = 2.f
         }
     };
 
@@ -630,8 +632,10 @@ void RenderableParticleLife::update(const UpdateData& data) {
 
     if (nSteps == maxSteps) {
         // We could not keep up, so we drop the remaining time instead of building up an
-        // ever growing backlog. This also handles large jumps forward in time
-        _timeAccumulator = 0.0;
+        // ever growing backlog. This also handles large jumps forward in time. Keeping up
+        // to one step of time draws the particles at the newest state instead of letting
+        // the interpolation jump back to the previous one
+        _timeAccumulator = std::min(_timeAccumulator, timeStep);
     }
 }
 
@@ -745,7 +749,17 @@ void RenderableParticleLife::render(const RenderData& data, RendererTasks&) {
     );
     _renderProgram->setUniform(_uniformCacheRender.opacity, opacity());
 
+    // The time that has accumulated since the last step, as a fraction of a step, is used
+    // to interpolate between the previous and the current particle positions. Without
+    // this the particles would stand still in frames in which no step was taken
+    const float interpolation = static_cast<float>(
+        std::clamp(_timeAccumulator / _timeStep.value(), 0.0, 1.0)
+    );
+    _renderProgram->setUniform(_uniformCacheRender.interpolation, interpolation);
+
+    // After a step, the other buffer holds the particles from before that step
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, _particleBuffers[_currentBuffer]);
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, _particleBuffers[1 - _currentBuffer]);
 
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glEnablei(GL_BLEND, 0);

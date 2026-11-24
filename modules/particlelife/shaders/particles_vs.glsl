@@ -31,6 +31,10 @@ layout(std430, binding = 0) readonly buffer Particles {
   Particle particles[];
 };
 
+layout(std430, binding = 1) readonly buffer PreviousParticles {
+  Particle previousParticles[];
+};
+
 out Data {
   vec4 positionViewSpace;
   vec3 color;
@@ -42,6 +46,8 @@ uniform mat4 projectionTransform;
 uniform float particleRadius;
 uniform float viewportHeight;
 uniform uint nTypes;
+// How far between the previous (0) and the current (1) step the particles are drawn
+uniform float interpolation;
 
 // Upper limit for the point size to avoid huge points when the camera is very close
 const float MaxPointSize = 512.0;
@@ -56,7 +62,14 @@ void main() {
   // There are no vertex attributes, the particle is looked up by the vertex index
   Particle particle = particles[gl_VertexID];
 
-  vec4 positionViewSpace = modelViewTransform * vec4(particle.position.xyz, 1.0);
+  // Interpolate along the shortest path in the periodic box, so that particles that
+  // wrapped around in the last step do not sweep across the whole box
+  vec3 previous = previousParticles[gl_VertexID].position.xyz;
+  vec3 delta = particle.position.xyz - previous;
+  delta -= 2.0 * round(delta * 0.5);
+  vec3 position = mod(previous + interpolation * delta + 1.0, 2.0) - 1.0;
+
+  vec4 positionViewSpace = modelViewTransform * vec4(position, 1.0);
   gl_Position = z_normalization(projectionTransform * positionViewSpace);
   // Size the point so that it covers the projected diameter of the particle. The
   // projection matrix maps view space to [-1, 1], which spans the viewport height
