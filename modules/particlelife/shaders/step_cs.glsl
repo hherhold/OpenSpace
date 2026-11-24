@@ -27,8 +27,8 @@
 #include "common.glsl"
 
 // Computes the force on each particle from all particles in the neighboring grid cells
-// and moves the particle by one time step. The simulation box is periodic, so distances
-// are measured to the closest periodic image of the other particle
+// and moves the particle by one time step. The particles are kept inside a sphere of
+// radius 1 (a disc in 2D) and bounce off its surface
 
 layout(local_size_x = 256) in;
 
@@ -96,7 +96,12 @@ void main() {
   for (int dz = -zRange; dz <= zRange; dz++) {
     for (int dy = -1; dy <= 1; dy++) {
       for (int dx = -1; dx <= 1; dx++) {
-        ivec3 neighbor = (cell + ivec3(dx, dy, dz) + gridResolution) % gridResolution;
+        ivec3 neighbor = cell + ivec3(dx, dy, dz);
+        if (any(lessThan(neighbor, ivec3(0))) ||
+            any(greaterThanEqual(neighbor, gridResolution)))
+        {
+          continue;
+        }
         uint index = cellIndex(neighbor, gridResolution);
         uint begin = cellStart[index];
         uint end = begin + cellCount[index];
@@ -108,8 +113,6 @@ void main() {
 
           vec4 other = particlesIn[j].position;
           vec3 delta = other.xyz - position;
-          // Wrap around to the closest periodic image; the box is 2 wide
-          delta -= 2.0 * round(delta * 0.5);
           float dist = length(delta);
           if (dist > 0.0 && dist < interactionRadius) {
             float a = attraction[type * nTypes + uint(other.w)];
@@ -126,7 +129,15 @@ void main() {
     velocity.z = 0.0;
   }
   position += velocity * timeStep;
-  position = mod(position + 1.0, 2.0) - 1.0;
+
+  // Bounce off the surface of the sphere by mirroring the position back inside and
+  // reflecting the outward part of the velocity
+  float distanceToCenter = length(position);
+  if (distanceToCenter > 1.0) {
+    vec3 normal = position / distanceToCenter;
+    position = normal * clamp(2.0 - distanceToCenter, 0.0, 1.0);
+    velocity -= 2.0 * max(dot(velocity, normal), 0.0) * normal;
+  }
 
   particlesOut[i] = Particle(vec4(position, self.position.w), vec4(velocity, 0.0));
 }

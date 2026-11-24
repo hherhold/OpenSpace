@@ -44,8 +44,8 @@ namespace opengl { class ProgramObject; }
 /**
  * A "Particle Life" simulation that runs on the GPU. Particles of different types attract
  * or repel each other according to an attraction matrix, and the simulation is advanced
- * with compute shaders every frame. The particles live in a periodic box from -1 to 1 in
- * each dimension of the local coordinate system.
+ * with compute shaders every frame. The particles live inside a sphere of radius 1 around
+ * the origin of the local coordinate system and bounce off its surface.
  */
 class RenderableParticleLife : public Renderable {
 public:

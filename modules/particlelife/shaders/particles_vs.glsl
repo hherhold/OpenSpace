@@ -62,12 +62,8 @@ void main() {
   // There are no vertex attributes, the particle is looked up by the vertex index
   Particle particle = particles[gl_VertexID];
 
-  // Interpolate along the shortest path in the periodic box, so that particles that
-  // wrapped around in the last step do not sweep across the whole box
   vec3 previous = previousParticles[gl_VertexID].position.xyz;
-  vec3 delta = particle.position.xyz - previous;
-  delta -= 2.0 * round(delta * 0.5);
-  vec3 position = mod(previous + interpolation * delta + 1.0, 2.0) - 1.0;
+  vec3 position = mix(previous, particle.position.xyz, interpolation);
 
   vec4 positionViewSpace = modelViewTransform * vec4(position, 1.0);
   gl_Position = z_normalization(projectionTransform * positionViewSpace);

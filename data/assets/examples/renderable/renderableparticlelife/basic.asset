@@ -1,7 +1,7 @@
 -- Basic
 -- This example creates a scene graph node that runs a 3D Particle Life simulation with
--- 20000 particles of 6 different types and a random attraction matrix. The simulation
--- box extends from -1 to 1 along each axis and is scaled up so that it is visible. The
+-- 20000 particles of 6 different types and a random attraction matrix. The particles
+-- stay inside a sphere of radius 1, which is scaled up so that it is visible. The
 -- parent is not set which defaults to placing the simulation at the center of the Sun.
 -- The simulation advances while the OpenSpace time is running.
 
