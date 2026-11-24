@@ -24,7 +24,9 @@ local Node = {
        0.4, -0.4,  0.8
     },
     InteractionRadius = 0.1,
-    PointSize = 4.0
+    ParticleSize = 0.008,
+    -- Flat discs work well for a 2D simulation
+    SphereShading = false
   },
   GUI = {
     Name = "RenderableParticleLife - Custom Rules",

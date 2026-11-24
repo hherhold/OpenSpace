@@ -39,6 +39,7 @@
 #include <openspace/util/timemanager.h>
 #include <openspace/util/updatestructures.h>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <filesystem>
 #include <memory>
@@ -201,14 +202,29 @@ namespace {
         }
     };
 
-    constexpr FloatPropertyInfo PointSizeInfo = {
-        .identifier = "PointSize",
-        .name = "Point size",
-        .description = "The size of each particle, in pixels.",
+    constexpr FloatPropertyInfo ParticleSizeInfo = {
+        .identifier = "ParticleSize",
+        .name = "Particle size",
+        .description = "The diameter of each particle, relative to the simulation box "
+            "which extends from -1 to 1. The particles appear larger as the camera moves "
+            "closer to them.",
         .visibility = Visibility::NoviceUser,
         .defaults = {
-            .value = 3.f,
-            .minMax = { 1.f, 32.f }
+            .value = 0.01f,
+            .minMax = { 0.0005f, 0.1f },
+            .exponent = 2.f
+        }
+    };
+
+    constexpr BoolPropertyInfo SphereShadingInfo = {
+        .identifier = "SphereShading",
+        .name = "Sphere shading",
+        .description = "If enabled, the particles are lit and drawn as spheres, which "
+            "makes it easier to judge their depth in 3D. If disabled, the particles are "
+            "drawn as flat discs.",
+        .visibility = Visibility::User,
+        .defaults = {
+            .value = true
         }
     };
 
@@ -313,8 +329,10 @@ namespace {
         std::optional<int> maxStepsPerFrame
             [[codegen::Info(MaxStepsPerFrameInfo), codegen::greater(0)]];
 
-        std::optional<float> pointSize
-            [[codegen::Info(PointSizeInfo), codegen::greater(0.f)]];
+        std::optional<float> particleSize
+            [[codegen::Info(ParticleSizeInfo), codegen::greater(0.f)]];
+
+        std::optional<bool> sphereShading [[codegen::Info(SphereShadingInfo)]];
 
         std::optional<int> seed [[codegen::Info(SeedInfo), codegen::greaterequal(0)]];
     };
@@ -343,7 +361,8 @@ RenderableParticleLife::RenderableParticleLife(const Dictionary& dictionary)
     , _timeStep(TimeStepInfo)
     , _simulationSpeed(SimulationSpeedInfo)
     , _maxStepsPerFrame(MaxStepsPerFrameInfo)
-    , _pointSize(PointSizeInfo)
+    , _particleSize(ParticleSizeInfo)
+    , _sphereShading(SphereShadingInfo)
     , _seed(SeedInfo)
     , _randomize(RandomizeInfo)
     , _reset(ResetInfo)
@@ -401,8 +420,11 @@ RenderableParticleLife::RenderableParticleLife(const Dictionary& dictionary)
     _maxStepsPerFrame = p.maxStepsPerFrame.value_or(_maxStepsPerFrame);
     addProperty(_maxStepsPerFrame);
 
-    _pointSize = p.pointSize.value_or(_pointSize);
-    addProperty(_pointSize);
+    _particleSize = p.particleSize.value_or(_particleSize);
+    addProperty(_particleSize);
+
+    _sphereShading = p.sphereShading.value_or(_sphereShading);
+    addProperty(_sphereShading);
 
     _randomize.onChange([this]() {
         _nRandomizations++;
@@ -703,7 +725,20 @@ void RenderableParticleLife::render(const RenderData& data, RendererTasks&) {
         _uniformCacheRender.projectionTransform,
         data.camera.projectionMatrix()
     );
-    _renderProgram->setUniform(_uniformCacheRender.pointSize, _pointSize);
+    // The particle size is given in the units of the simulation box, so it has to be
+    // scaled by the model transform to get the radius in view space
+    const double modelScale = glm::length(glm::dvec3(modelViewTransform[0]));
+    _renderProgram->setUniform(
+        _uniformCacheRender.particleRadius,
+        static_cast<float>(0.5 * _particleSize * modelScale)
+    );
+    std::array<GLint, 4> viewport = {};
+    glGetIntegerv(GL_VIEWPORT, viewport.data());
+    _renderProgram->setUniform(
+        _uniformCacheRender.viewportHeight,
+        static_cast<float>(viewport[3])
+    );
+    _renderProgram->setUniform(_uniformCacheRender.sphereShading, _sphereShading);
     _renderProgram->setUniform(
         _uniformCacheRender.nTypes,
         static_cast<GLuint>(_nTypes.value())

@@ -39,8 +39,12 @@ out Data {
 
 uniform mat4 modelViewTransform;
 uniform mat4 projectionTransform;
-uniform float pointSize;
+uniform float particleRadius;
+uniform float viewportHeight;
 uniform uint nTypes;
+
+// Upper limit for the point size to avoid huge points when the camera is very close
+const float MaxPointSize = 512.0;
 
 
 vec3 hsvToRgb(vec3 c) {
@@ -54,7 +58,11 @@ void main() {
 
   vec4 positionViewSpace = modelViewTransform * vec4(particle.position.xyz, 1.0);
   gl_Position = z_normalization(projectionTransform * positionViewSpace);
-  gl_PointSize = pointSize;
+  // Size the point so that it covers the projected diameter of the particle. The
+  // projection matrix maps view space to [-1, 1], which spans the viewport height
+  float diameterPixels =
+    particleRadius * projectionTransform[1][1] * viewportHeight / gl_Position.w;
+  gl_PointSize = clamp(diameterPixels, 1.0, MaxPointSize);
 
   out_data.positionViewSpace = positionViewSpace;
   out_data.screenSpaceDepth = gl_Position.w;

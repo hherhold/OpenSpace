@@ -31,6 +31,7 @@
 #include <openspace/opengl/uniformcache.h>
 #include <openspace/properties/list/doublelistproperty.h>
 #include <openspace/properties/misc/triggerproperty.h>
+#include <openspace/properties/scalar/boolproperty.h>
 #include <openspace/properties/scalar/floatproperty.h>
 #include <openspace/properties/scalar/intproperty.h>
 #include <array>
@@ -84,7 +85,8 @@ private:
     FloatProperty _timeStep;
     FloatProperty _simulationSpeed;
     IntProperty _maxStepsPerFrame;
-    FloatProperty _pointSize;
+    FloatProperty _particleSize;
+    BoolProperty _sphereShading;
     IntProperty _seed;
     TriggerProperty _randomize;
     TriggerProperty _reset;
@@ -103,7 +105,8 @@ private:
         forceFactor, friction, timeStep, dimensions
     ) _uniformCacheStep;
     UniformCache(
-        modelViewTransform, projectionTransform, pointSize, nTypes, opacity
+        modelViewTransform, projectionTransform, particleRadius, viewportHeight,
+        sphereShading, nTypes, opacity
     ) _uniformCacheRender;
 
     /// Two particle buffers that are alternately read from and written to

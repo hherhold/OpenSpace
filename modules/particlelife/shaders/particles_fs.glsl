@@ -30,20 +30,52 @@ in Data {
   float screenSpaceDepth;
 } in_data;
 
+uniform float particleRadius;
+uniform bool sphereShading;
 uniform float opacity;
+
+// The light comes from the upper right, slightly in front of the camera
+const vec3 LightDirection = normalize(vec3(0.4, 0.6, 1.0));
+const float Ambient = 0.25;
+const float SpecularStrength = 0.35;
+const float Shininess = 32.0;
 
 
 Fragment getFragment() {
-  // Turn the square point sprite into a disc
+  // Turn the square point sprite into a disc. The point coordinate starts in the upper
+  // left corner, so y is flipped to make it point up like in view space
   vec2 coord = gl_PointCoord * 2.0 - 1.0;
-  if (dot(coord, coord) > 1.0) {
+  coord.y = -coord.y;
+  float r2 = dot(coord, coord);
+  if (r2 > 1.0) {
     discard;
   }
 
   Fragment frag;
-  frag.color = vec4(in_data.color, opacity);
-  frag.depth = in_data.screenSpaceDepth;
-  frag.gPosition = in_data.positionViewSpace;
+  frag.color.a = opacity;
   frag.gNormal = vec4(0.0, 0.0, 0.0, 1.0);
+
+  if (sphereShading) {
+    // The view space normal of the sphere's front surface at this pixel
+    vec3 normal = vec3(coord, sqrt(1.0 - r2));
+
+    float diffuse = max(dot(normal, LightDirection), 0.0);
+    vec3 halfway = normalize(LightDirection + vec3(0.0, 0.0, 1.0));
+    float specular = pow(max(dot(normal, halfway), 0.0), Shininess);
+    frag.color.rgb =
+      in_data.color * (Ambient + (1.0 - Ambient) * diffuse) + SpecularStrength * specular;
+
+    // Move the depth from the center to the surface of the sphere, so that spheres that
+    // intersect each other are drawn correctly
+    float offset = normal.z * particleRadius;
+    frag.depth = in_data.screenSpaceDepth - offset;
+    frag.gPosition = in_data.positionViewSpace + vec4(0.0, 0.0, offset, 0.0);
+  }
+  else {
+    frag.color.rgb = in_data.color;
+    frag.depth = in_data.screenSpaceDepth;
+    frag.gPosition = in_data.positionViewSpace;
+  }
+
   return frag;
 }
