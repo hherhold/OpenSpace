@@ -30,6 +30,7 @@
 #include <openspace/opengl/gl.h>
 #include <openspace/opengl/uniformcache.h>
 #include <openspace/properties/list/doublelistproperty.h>
+#include <openspace/properties/misc/optionproperty.h>
 #include <openspace/properties/misc/triggerproperty.h>
 #include <openspace/properties/scalar/boolproperty.h>
 #include <openspace/properties/scalar/floatproperty.h>
@@ -44,8 +45,9 @@ namespace opengl { class ProgramObject; }
 /**
  * A "Particle Life" simulation that runs on the GPU. Particles of different types attract
  * or repel each other according to an attraction matrix, and the simulation is advanced
- * with compute shaders every frame. The particles live in a periodic box from -1 to 1 in
- * each dimension of the local coordinate system.
+ * with compute shaders every frame. The simulation box extends from -1 to 1 in each
+ * dimension of the local coordinate system, and its boundary can wrap around, bounce the
+ * particles back, or let them move freely.
  */
 class RenderableParticleLife : public Renderable {
 public:
@@ -77,6 +79,8 @@ private:
     IntProperty _nParticles;
     IntProperty _nTypes;
     IntProperty _dimensions;
+    OptionProperty _boundary;
+    OptionProperty _startShape;
     DoubleListProperty _attraction;
     FloatProperty _interactionRadius;
     FloatProperty _beta;
@@ -102,11 +106,11 @@ private:
     UniformCache(nParticles) _uniformCacheScatter;
     UniformCache(
         nParticles, gridResolution, nTypes, attraction, interactionRadius, beta,
-        forceFactor, friction, timeStep, dimensions
+        forceFactor, friction, timeStep, dimensions, boundary
     ) _uniformCacheStep;
     UniformCache(
         modelViewTransform, projectionTransform, particleRadius, viewportHeight,
-        sphereShading, nTypes, opacity, interpolation
+        sphereShading, nTypes, opacity, interpolation, boundary
     ) _uniformCacheRender;
 
     /// Two particle buffers that are alternately read from and written to

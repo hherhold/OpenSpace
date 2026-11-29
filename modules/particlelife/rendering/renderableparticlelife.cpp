@@ -29,6 +29,7 @@
 #include <openspace/engine/globals.h>
 #include <openspace/filesystem/filesystem.h>
 #include <openspace/glm.h>
+#include <openspace/misc/assert.h>
 #include <openspace/misc/dictionary.h>
 #include <openspace/misc/profiling.h>
 #include <openspace/opengl/openglstatecache.h>
@@ -68,6 +69,24 @@ namespace {
         glm::vec4 velocity;
     };
 
+    // What happens to particles that reach the edge of the simulation box. The values
+    // have to match the `Boundary` constants in `common.glsl`
+    enum Boundary {
+        Wrap = 0,
+        Bounce,
+        Open
+    };
+
+    // The region in which the particles are placed when the simulation starts
+    enum StartShape {
+        Cube = 0,
+        Sphere,
+        SphereShell
+    };
+
+    // The inner radius of the `SphereShell` start shape, relative to its outer radius
+    constexpr float ShellInnerRadius = 0.85f;
+
     constexpr IntPropertyInfo NumberOfParticlesInfo = {
         .identifier = "NumberOfParticles",
         .name = "Number of particles",
@@ -103,6 +122,27 @@ namespace {
             .value = 3,
             .minMax = { 2, 3 }
         }
+    };
+
+    constexpr OptionPropertyInfo BoundaryInfo = {
+        .identifier = "Boundary",
+        .name = "Boundary",
+        .description = "Determines what happens to particles that reach the edge of the "
+            "simulation box, which extends from -1 to 1. With 'Wrap', they reappear on "
+            "the opposite side and particles interact across the edges. With 'Bounce', "
+            "they are reflected back into the box. With 'Open', there is no edge and the "
+            "particles can move anywhere, so groups of particles keep their own shape.",
+        .visibility = Visibility::User
+    };
+
+    constexpr OptionPropertyInfo StartShapeInfo = {
+        .identifier = "StartShape",
+        .name = "Start shape",
+        .description = "The region in which the particles are placed when the simulation "
+            "starts. 'Cube' fills the whole simulation box, 'Sphere' fills a sphere of "
+            "radius 1, and 'Sphere shell' fills the outer part of that sphere. In 2D, "
+            "the sphere is a disc. Changing this value restarts the simulation.",
+        .visibility = Visibility::User
     };
 
     constexpr DoubleListPropertyInfo AttractionInfo = {
@@ -290,10 +330,10 @@ namespace {
     // repel each other based on an attraction matrix. Even simple rules lead to complex,
     // life-like structures that form, move, and break apart.
     //
-    // The particles live in a periodic box that extends from -1 to 1 along each axis of
-    // the scene graph node's coordinate system; particles leaving one side reappear on
-    // the opposite side. Use a scale transform on the scene graph node to set the size
-    // of the box in the scene.
+    // The simulation box extends from -1 to 1 along each axis of the scene graph node's
+    // coordinate system. Depending on the `Boundary`, particles that leave one side
+    // reappear on the opposite side, bounce back, or move freely outside of the box. Use
+    // a scale transform on the scene graph node to set the size of the box in the scene.
     //
     // The simulation runs forward whenever the OpenSpace time is running, at a rate set
     // by the `SimulationSpeed`, and stops when the time is paused.
@@ -306,6 +346,22 @@ namespace {
 
         std::optional<int> dimensions
             [[codegen::Info(DimensionsInfo), codegen::inrange(2, 3)]];
+
+        enum class [[codegen::map(Boundary)]] Boundary {
+            Wrap,
+            Bounce,
+            Open
+        };
+        // If this value is not specified, the boundary is `Open`
+        std::optional<Boundary> boundary [[codegen::Info(BoundaryInfo)]];
+
+        enum class [[codegen::map(StartShape)]] StartShape {
+            Cube,
+            Sphere,
+            SphereShell
+        };
+        // If this value is not specified, the start shape is `SphereShell`
+        std::optional<StartShape> startShape [[codegen::Info(StartShapeInfo)]];
 
         // If this value is not specified, a random matrix is created from the `Seed`
         std::optional<std::vector<double>> attraction [[codegen::Info(AttractionInfo)]];
@@ -355,6 +411,8 @@ RenderableParticleLife::RenderableParticleLife(const Dictionary& dictionary)
     , _nParticles(NumberOfParticlesInfo)
     , _nTypes(NumberOfTypesInfo)
     , _dimensions(DimensionsInfo)
+    , _boundary(BoundaryInfo)
+    , _startShape(StartShapeInfo)
     , _attraction(AttractionInfo)
     , _interactionRadius(InteractionRadiusInfo)
     , _beta(BetaInfo)
@@ -388,6 +446,18 @@ RenderableParticleLife::RenderableParticleLife(const Dictionary& dictionary)
     _dimensions = p.dimensions.value_or(_dimensions);
     _dimensions.onChange([this]() { _particlesAreDirty = true; });
     addProperty(_dimensions);
+
+    // The boundary can be changed while the simulation is running, as particles outside
+    // of the box are moved back inside in the next step
+    _boundary.addOptions({ "Wrap", "Bounce", "Open" });
+    _boundary = p.boundary.has_value() ? codegen::map<Boundary>(*p.boundary) : Open;
+    addProperty(_boundary);
+
+    _startShape.addOptions({ "Cube", "Sphere", "Sphere shell" });
+    _startShape =
+        p.startShape.has_value() ? codegen::map<StartShape>(*p.startShape) : SphereShell;
+    _startShape.onChange([this]() { _particlesAreDirty = true; });
+    addProperty(_startShape);
 
     _seed = p.seed.value_or(_seed);
     _seed.onChange([this]() { _particlesAreDirty = true; });
@@ -533,19 +603,53 @@ void RenderableParticleLife::initializeParticles() {
     const size_t nTypes = static_cast<size_t>(_nTypes.value());
     const bool is3D = _dimensions == 3;
 
+    const StartShape shape = static_cast<StartShape>(_startShape.value());
+    const float nDimensions = is3D ? 3.f : 2.f;
+    // The fraction of the sphere's volume (or the disc's area) that lies inside of the
+    // inner radius, which is empty for the shell
+    const float innerFraction =
+        shape == SphereShell ? std::pow(ShellInnerRadius, nDimensions) : 0.f;
+
     std::mt19937 rng = std::mt19937(static_cast<unsigned int>(_seed.value()));
     std::uniform_real_distribution<float> distribution =
-        std::uniform_real_distribution<float>(-1.f, 1.f);
+        std::uniform_real_distribution<float>(0.f, 1.f);
 
     std::vector<Particle> particles = std::vector<Particle>(nParticles);
     for (size_t i = 0; i < nParticles; i++) {
         // The random numbers are drawn one by one, as the evaluation order of function
         // arguments is unspecified and would differ between compilers
-        const float x = distribution(rng);
-        const float y = distribution(rng);
-        const float z = is3D ? distribution(rng) : 0.f;
+        glm::vec3 position = glm::vec3(0.f);
+        switch (shape) {
+            case Cube:
+                position.x = 2.f * distribution(rng) - 1.f;
+                position.y = 2.f * distribution(rng) - 1.f;
+                position.z = is3D ? 2.f * distribution(rng) - 1.f : 0.f;
+                break;
+            case Sphere:
+            case SphereShell:
+            {
+                // A random direction that is evenly distributed over all directions
+                const float phi = glm::two_pi<float>() * distribution(rng);
+                const float cosTheta = is3D ? 2.f * distribution(rng) - 1.f : 0.f;
+                const float sinTheta = std::sqrt(1.f - cosTheta * cosTheta);
+                const glm::vec3 direction = glm::vec3(
+                    sinTheta * std::cos(phi),
+                    sinTheta * std::sin(phi),
+                    cosTheta
+                );
+                // Taking the root of the volume fraction spreads the particles evenly
+                // through the volume, rather than crowding them near the center
+                const float fraction =
+                    innerFraction + distribution(rng) * (1.f - innerFraction);
+                position = direction * std::pow(fraction, 1.f / nDimensions);
+                break;
+            }
+            default:
+                throw MissingCaseException();
+        }
+
         particles[i] = {
-            .position = glm::vec4(x, y, z, static_cast<float>(i % nTypes)),
+            .position = glm::vec4(position, static_cast<float>(i % nTypes)),
             .velocity = glm::vec4(0.f)
         };
     }
@@ -706,6 +810,7 @@ void RenderableParticleLife::step() {
     _stepProgram->setUniform(_uniformCacheStep.friction, friction);
     _stepProgram->setUniform(_uniformCacheStep.timeStep, _timeStep);
     _stepProgram->setUniform(_uniformCacheStep.dimensions, _dimensions);
+    _stepProgram->setUniform(_uniformCacheStep.boundary, _boundary.value());
     glDispatchCompute(nGroups, 1, 1);
     glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
     _stepProgram->deactivate();
@@ -748,6 +853,7 @@ void RenderableParticleLife::render(const RenderData& data, RendererTasks&) {
         static_cast<GLuint>(_nTypes.value())
     );
     _renderProgram->setUniform(_uniformCacheRender.opacity, opacity());
+    _renderProgram->setUniform(_uniformCacheRender.boundary, _boundary.value());
 
     // The time that has accumulated since the last step, as a fraction of a step, is used
     // to interpolate between the previous and the current particle positions. Without

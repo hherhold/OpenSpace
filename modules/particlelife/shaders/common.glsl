@@ -32,8 +32,15 @@ struct Particle {
   vec4 velocity;
 };
 
+// What happens to particles at the edge of the simulation box. These values have to match
+// the `Boundary` enum in renderableparticlelife.cpp
+const int BoundaryWrap = 0;
+const int BoundaryBounce = 1;
+const int BoundaryOpen = 2;
+
 // Returns the 3D grid cell for a position in the simulation box, which extends from -1 to
-// 1 along each axis
+// 1 along each axis. Positions outside of the box are assigned to the closest cell on its
+// edge, which keeps all particles that are close to each other in neighboring cells
 ivec3 gridCell(vec3 position, ivec3 gridResolution) {
   ivec3 cell = ivec3(floor((position + 1.0) * 0.5 * vec3(gridResolution)));
   return clamp(cell, ivec3(0), gridResolution - 1);

@@ -27,8 +27,9 @@
 #include "common.glsl"
 
 // Computes the force on each particle from all particles in the neighboring grid cells
-// and moves the particle by one time step. The simulation box is periodic, so distances
-// are measured to the closest periodic image of the other particle
+// and moves the particle by one time step. If the boundary wraps around, the simulation
+// box is periodic and distances are measured to the closest periodic image of the other
+// particle
 
 layout(local_size_x = 256) in;
 
@@ -63,6 +64,7 @@ uniform float forceFactor;
 uniform float friction;
 uniform float timeStep;
 uniform int dimensions;
+uniform int boundary;
 
 
 // The force between two particles at the relative distance `r` (in units of the
@@ -96,7 +98,15 @@ void main() {
   for (int dz = -zRange; dz <= zRange; dz++) {
     for (int dy = -1; dy <= 1; dy++) {
       for (int dx = -1; dx <= 1; dx++) {
-        ivec3 neighbor = (cell + ivec3(dx, dy, dz) + gridResolution) % gridResolution;
+        ivec3 neighbor = cell + ivec3(dx, dy, dz);
+        if (boundary == BoundaryWrap) {
+          neighbor = (neighbor + gridResolution) % gridResolution;
+        }
+        else if (any(lessThan(neighbor, ivec3(0))) ||
+                 any(greaterThanEqual(neighbor, gridResolution)))
+        {
+          continue;
+        }
         uint index = cellIndex(neighbor, gridResolution);
         uint begin = cellStart[index];
         uint end = begin + cellCount[index];
@@ -108,8 +118,10 @@ void main() {
 
           vec4 other = particlesIn[j].position;
           vec3 delta = other.xyz - position;
-          // Wrap around to the closest periodic image; the box is 2 wide
-          delta -= 2.0 * round(delta * 0.5);
+          if (boundary == BoundaryWrap) {
+            // Wrap around to the closest periodic image; the box is 2 wide
+            delta -= 2.0 * round(delta * 0.5);
+          }
           float dist = length(delta);
           if (dist > 0.0 && dist < interactionRadius) {
             float a = attraction[type * nTypes + uint(other.w)];
@@ -126,7 +138,17 @@ void main() {
     velocity.z = 0.0;
   }
   position += velocity * timeStep;
-  position = mod(position + 1.0, 2.0) - 1.0;
+  if (boundary == BoundaryWrap) {
+    position = mod(position + 1.0, 2.0) - 1.0;
+  }
+  else if (boundary == BoundaryBounce) {
+    // Mirror particles that left the box back inside and point their velocity inwards
+    // along the axes on which they left
+    bvec3 isOutside = greaterThan(abs(position), vec3(1.0));
+    vec3 side = sign(position);
+    position = mix(position, side * clamp(2.0 - abs(position), 0.0, 1.0), isOutside);
+    velocity = mix(velocity, -side * abs(velocity), isOutside);
+  }
 
   particlesOut[i] = Particle(vec4(position, self.position.w), vec4(velocity, 0.0));
 }
