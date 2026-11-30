@@ -25,15 +25,15 @@
 #ifndef __OPENSPACE_MODULE_GLOBEBROWSING__BASICTYPES___H__
 #define __OPENSPACE_MODULE_GLOBEBROWSING__BASICTYPES___H__
 
-#include <ghoul/glm.h>
+#include <openspace/glm.h>
 #include <array>
 #include <cstdint>
 #include <limits>
 #include <optional>
 
-namespace ghoul::opengl { class Texture; }
-
 namespace openspace {
+
+namespace opengl { class Texture; }
 
 struct AABB3 {
     glm::vec3 min = glm::vec3(std::numeric_limits<float>::max());
@@ -51,8 +51,12 @@ struct PixelRegion {
 
 struct IODescription {
     struct ReadData {
-        int overview = 0;
+        /// The index of the overview from which the data is read, or -1 if the data is
+        /// read from the full resolution
+        int overview = -1;
+        /// The region that is read, in the pixel space of the selected overview
         PixelRegion region;
+        /// The full extent of the selected overview or of the full resolution
         PixelRegion fullRegion;
     } read;
 
@@ -122,7 +126,7 @@ public:
         OK
     };
 
-    ghoul::opengl::Texture* texture = nullptr;
+    opengl::Texture* texture = nullptr;
     std::optional<TileMetaData> metaData = std::nullopt;
     Status status = Status::Unavailable;
 };

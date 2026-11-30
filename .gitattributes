@@ -6,8 +6,6 @@
 *.asset linguist-language=Lua
 # We have some SPICE frame kernels that get misclassified as code
 *.tf -linguist-detectable
-# We do not want to index the GDAL csv and xml files
-modules/globebrowsing/gdal_data/* linguist-vendored
 # No need to index any external files
 */ext/* linguist-vendored
 # No C allowed
@@ -117,6 +115,17 @@ langDef text
 # Resource files
 *.rc text
 *.qrc text
+
+# Linux packaging support files. These are read by a shell or by dpkg/rpm on the target
+# machine, so they have to keep LF endings no matter which platform they were checked out
+# on - a maintainer script with CRLF endings fails with a confusing "bad interpreter"
+support/appimage/AppRun.in text eol=lf
+support/linux/openspace-launcher.in text eol=lf
+support/linux/deb/post* text eol=lf
+support/linux/rpm/post* text eol=lf
+support/packaging/tests/*.sh text eol=lf
+*.desktop text eol=lf
+*.desktop.in text eol=lf
 
 # OpenSpace specific
 *.scene text
