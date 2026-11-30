@@ -11,7 +11,7 @@ local Node = {
   Transform = {
     Scale = {
       Type = "StaticScale",
-      Scale = 30000000
+      Scale = 30000000000
     }
   },
   Renderable = {
